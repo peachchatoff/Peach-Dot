@@ -12,16 +12,19 @@ from app.schemas import ChatRequest
 
 
 def make_settings(*, openai=True, anthropic=True):
+    available = set()
+    if openai:
+        available.add("openai")
+    if anthropic:
+        available.add("anthropic")
+
     return SimpleNamespace(
         openai_api_key=SecretStr("fake-openai-key") if openai else None,
         anthropic_api_key=SecretStr("fake-anthropic-key") if anthropic else None,
         openai_model="fake-openai-model",
         anthropic_model="fake-anthropic-model",
         max_output_tokens=100,
-        configured_providers=lambda: {
-            "openai": openai,
-            "anthropic": anthropic,
-        },
+        configured_providers=lambda: available,
     )
 
 
