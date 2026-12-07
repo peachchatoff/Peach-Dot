@@ -1,4 +1,4 @@
-"""Tests for safe handling of provider outages without real API calls."""
+"""Tests for provider fallback and safe outage handling without real API calls."""
 
 import unittest
 from types import SimpleNamespace
@@ -29,9 +29,12 @@ def make_settings(*, openai=True, anthropic=True):
 
 
 class AgentProviderErrorTests(unittest.TestCase):
-    @patch("app.agent.call_openai", side_effect=TimeoutError("private network detail"))
+    @patch("app.agent.call_anthropic", side_effect=ConnectionError("private Claude detail"))
+    @patch("app.agent.call_openai", side_effect=TimeoutError("private OpenAI detail"))
     @patch("app.agent.get_settings")
-    def test_openai_timeout_returns_sanitized_502(self, mock_settings, mock_call):
+    def test_both_providers_failing_returns_sanitized_502(
+        self, mock_settings, mock_openai, mock_anthropic
+    ):
         mock_settings.return_value = make_settings()
         request = ChatRequest(message="Bonjour", workspace="personal", task="general")
 
@@ -41,15 +44,17 @@ class AgentProviderErrorTests(unittest.TestCase):
         self.assertEqual(caught.exception.status_code, 502)
         self.assertEqual(
             caught.exception.detail,
-            "The selected AI provider could not complete the request.",
+            "The configured AI providers could not complete the request.",
         )
-        self.assertNotIn("private network detail", str(caught.exception.detail))
-        mock_call.assert_called_once()
+        self.assertNotIn("private", str(caught.exception.detail))
+        mock_openai.assert_called_once()
+        mock_anthropic.assert_called_once()
 
-    @patch("app.agent.call_anthropic", side_effect=ConnectionError("private provider detail"))
+    @patch("app.agent.call_anthropic", side_effect=ConnectionError("private Claude detail"))
+    @patch("app.agent.call_openai", side_effect=TimeoutError("private OpenAI detail"))
     @patch("app.agent.get_settings")
-    def test_anthropic_connection_error_returns_sanitized_502(
-        self, mock_settings, mock_call
+    def test_both_providers_failing_for_reasoning_returns_sanitized_502(
+        self, mock_settings, mock_openai, mock_anthropic
     ):
         mock_settings.return_value = make_settings()
         request = ChatRequest(
@@ -60,12 +65,60 @@ class AgentProviderErrorTests(unittest.TestCase):
             handle_chat(request)
 
         self.assertEqual(caught.exception.status_code, 502)
-        self.assertEqual(
-            caught.exception.detail,
-            "The selected AI provider could not complete the request.",
+        self.assertNotIn("private", str(caught.exception.detail))
+        mock_anthropic.assert_called_once()
+        mock_openai.assert_called_once()
+
+    @patch("app.agent.call_anthropic", return_value="Réponse de Claude")
+    @patch("app.agent.call_openai", side_effect=TimeoutError("OpenAI unavailable"))
+    @patch("app.agent.get_settings")
+    def test_falls_back_to_anthropic_when_openai_fails(
+        self, mock_settings, mock_openai, mock_anthropic
+    ):
+        mock_settings.return_value = make_settings()
+        request = ChatRequest(message="Bonjour", workspace="personal", task="general")
+
+        response = handle_chat(request)
+
+        self.assertEqual(response.reply, "Réponse de Claude")
+        self.assertEqual(response.provider, "anthropic")
+        self.assertEqual(response.model, "fake-anthropic-model")
+        mock_openai.assert_called_once()
+        mock_anthropic.assert_called_once()
+
+    @patch("app.agent.call_openai", return_value="Réponse OpenAI")
+    @patch("app.agent.call_anthropic", side_effect=ConnectionError("Claude unavailable"))
+    @patch("app.agent.get_settings")
+    def test_falls_back_to_openai_when_anthropic_fails(
+        self, mock_settings, mock_anthropic, mock_openai
+    ):
+        mock_settings.return_value = make_settings()
+        request = ChatRequest(
+            message="Analyse ceci", workspace="personal", task="reasoning"
         )
-        self.assertNotIn("private provider detail", str(caught.exception.detail))
-        mock_call.assert_called_once()
+
+        response = handle_chat(request)
+
+        self.assertEqual(response.reply, "Réponse OpenAI")
+        self.assertEqual(response.provider, "openai")
+        self.assertEqual(response.model, "fake-openai-model")
+        mock_anthropic.assert_called_once()
+        mock_openai.assert_called_once()
+
+    @patch("app.agent.call_openai", side_effect=TimeoutError("private detail"))
+    @patch("app.agent.get_settings")
+    def test_single_configured_provider_failure_returns_sanitized_502(
+        self, mock_settings, mock_openai
+    ):
+        mock_settings.return_value = make_settings(openai=True, anthropic=False)
+        request = ChatRequest(message="Bonjour", workspace="personal", task="general")
+
+        with self.assertRaises(HTTPException) as caught:
+            handle_chat(request)
+
+        self.assertEqual(caught.exception.status_code, 502)
+        self.assertNotIn("private detail", str(caught.exception.detail))
+        mock_openai.assert_called_once()
 
     @patch("app.agent.get_settings")
     def test_no_available_provider_returns_503(self, mock_settings):
