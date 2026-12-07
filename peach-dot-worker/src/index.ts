@@ -1,26 +1,51 @@
-/**
- * Welcome to Cloudflare Workers! This is your first worker.
- *
- * - Run `npm run dev` in your terminal to start a development server
- * - Open a browser tab at http://localhost:8787/ to see your worker in action
- * - Run `npm run deploy` to publish your worker
- *
- * Bind resources to your worker in `wrangler.jsonc`. After adding bindings, a type definition for the
- * `Env` object can be regenerated with `npm run cf-typegen`.
- *
- * Learn more at https://developers.cloudflare.com/workers/
- */
+type WorkerEnv = Env & {
+	PEACH_DOT_API_TOKEN?: string;
+};
+
+function json(data: unknown, status = 200): Response {
+	return Response.json(data, {
+		status,
+		headers: {
+			"Cache-Control": "no-store",
+		},
+	});
+}
 
 export default {
-	async fetch(request, env, ctx): Promise<Response> {
+	async fetch(request: Request, env: WorkerEnv): Promise<Response> {
 		const url = new URL(request.url);
-		switch (url.pathname) {
-			case '/message':
-				return new Response('Hello, World!');
-			case '/random':
-				return new Response(crypto.randomUUID());
-			default:
-				return new Response('Not Found', { status: 404 });
+
+		if (url.pathname === "/health") {
+			if (request.method !== "GET") {
+				return json({ error: "Method not allowed" }, 405);
+			}
+
+			return json({ status: "ok", service: "peach-dot-worker" });
 		}
+
+		if (url.pathname === "/db-check") {
+			if (request.method !== "GET") {
+				return json({ error: "Method not allowed" }, 405);
+			}
+
+			const expectedToken = env.PEACH_DOT_API_TOKEN;
+			if (!expectedToken) {
+				return json({ error: "Service authentication is not configured" }, 503);
+			}
+
+			const authorization = request.headers.get("Authorization");
+			if (authorization !== `Bearer ${expectedToken}`) {
+				return json({ error: "Unauthorized" }, 401);
+			}
+
+			try {
+				await env.DB.prepare("SELECT 1 AS connected").first();
+				return json({ status: "ok", database: "connected" });
+			} catch {
+				return json({ error: "Database connection failed" }, 502);
+			}
+		}
+
+		return json({ error: "Not found" }, 404);
 	},
-} satisfies ExportedHandler<Env>;
+} satisfies ExportedHandler<WorkerEnv>;
