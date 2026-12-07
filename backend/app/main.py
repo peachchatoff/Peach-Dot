@@ -8,16 +8,16 @@ from .schemas import ChatRequest, ChatResponse, HealthResponse
 app = FastAPI(
     title="Peach Dot API",
     description="Backend foundation for the Peach Corp personal AI agent.",
-    version="0.1.0",
+    version="0.2.0",
 )
 
 
 @app.get("/health", response_model=HealthResponse, tags=["system"])
 def health() -> HealthResponse:
-    return HealthResponse()
+    return HealthResponse(version="0.2.0")
 
 
 @app.post("/api/v1/chat", response_model=ChatResponse, tags=["agent"])
 def chat(request: ChatRequest) -> ChatResponse:
-    """Temporary route; model integration and authentication are pending."""
+    """Route a chat request to the selected configured AI provider."""
     return handle_chat(request)
