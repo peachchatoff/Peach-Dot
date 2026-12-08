@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     app_env: str = "development"
     openai_api_key: SecretStr | None = None
     anthropic_api_key: SecretStr | None = None
+    peach_dot_worker_url: str | None = None
+    peach_dot_api_token: SecretStr | None = None
     openai_model: str = "gpt-6.2-astra"
     anthropic_model: str = "claude-sonnet-5-5"
     max_output_tokens: int = 512
