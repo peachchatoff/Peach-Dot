@@ -8,7 +8,13 @@ from fastapi import HTTPException
 from .config import get_settings
 
 
-def _request(method: str, path: str, *, params: dict | None = None, json: dict | None = None) -> dict[str, Any]:
+def _request(
+    method: str,
+    path: str,
+    *,
+    params: dict | None = None,
+    json: dict | None = None,
+) -> dict[str, Any]:
     settings = get_settings()
     if not settings.peach_dot_worker_url or not settings.peach_dot_api_token:
         raise HTTPException(
@@ -45,6 +51,14 @@ def _request(method: str, path: str, *, params: dict | None = None, json: dict |
         ) from exc
 
 
+def list_conversations(workspace: str) -> list[dict[str, Any]]:
+    data = _request("GET", "/api/v1/conversations", params={"workspace": workspace})
+    items = data.get("conversations")
+    if not isinstance(items, list):
+        raise HTTPException(status_code=502, detail="Invalid storage response.")
+    return items
+
+
 def create_conversation(workspace: str, title: str = "Nouvelle conversation") -> dict[str, Any]:
     data = _request(
         "POST",
@@ -69,6 +83,38 @@ def get_conversation(conversation_id: str, workspace: str) -> dict[str, Any]:
     return conversation
 
 
+def rename_conversation(conversation_id: str, workspace: str, title: str) -> dict[str, Any]:
+    data = _request(
+        "PATCH",
+        f"/api/v1/conversations/{conversation_id}",
+        json={"workspace": workspace, "title": title},
+    )
+    conversation = data.get("conversation")
+    if not isinstance(conversation, dict):
+        raise HTTPException(status_code=502, detail="Invalid storage response.")
+    return conversation
+
+
+def delete_conversation(conversation_id: str, workspace: str) -> None:
+    _request(
+        "DELETE",
+        f"/api/v1/conversations/{conversation_id}",
+        json={"workspace": workspace},
+    )
+
+
+def list_messages(conversation_id: str, workspace: str) -> list[dict[str, Any]]:
+    data = _request(
+        "GET",
+        f"/api/v1/conversations/{conversation_id}/messages",
+        params={"workspace": workspace},
+    )
+    items = data.get("messages")
+    if not isinstance(items, list):
+        raise HTTPException(status_code=502, detail="Invalid storage response.")
+    return items
+
+
 def add_message(conversation_id: str, workspace: str, role: str, content: str) -> dict[str, Any]:
     data = _request(
         "POST",
@@ -80,3 +126,31 @@ def add_message(conversation_id: str, workspace: str, role: str, content: str) -
     if not isinstance(message, dict):
         raise HTTPException(status_code=502, detail="Invalid storage response.")
     return message
+
+
+def list_memories(workspace: str) -> list[dict[str, Any]]:
+    data = _request("GET", "/api/v1/memories", params={"workspace": workspace})
+    items = data.get("memories")
+    if not isinstance(items, list):
+        raise HTTPException(status_code=502, detail="Invalid storage response.")
+    return items
+
+
+def create_memory(workspace: str, content: str, category: str | None = None) -> dict[str, Any]:
+    data = _request(
+        "POST",
+        "/api/v1/memories",
+        json={"workspace": workspace, "content": content, "category": category},
+    )
+    memory = data.get("memory")
+    if not isinstance(memory, dict):
+        raise HTTPException(status_code=502, detail="Invalid storage response.")
+    return memory
+
+
+def delete_memory(memory_id: str, workspace: str) -> None:
+    _request(
+        "DELETE",
+        f"/api/v1/memories/{memory_id}",
+        params={"workspace": workspace},
+    )
