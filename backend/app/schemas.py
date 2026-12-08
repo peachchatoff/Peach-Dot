@@ -27,3 +27,24 @@ class ChatResponse(BaseModel):
     provider: Literal["openai", "anthropic"]
     model: str
     workspace: Workspace
+    conversation_id: str
+
+
+class ConversationCreateRequest(BaseModel):
+    workspace: Workspace
+    title: str = Field(default="Nouvelle conversation", min_length=1, max_length=120)
+
+
+class ConversationRenameRequest(BaseModel):
+    workspace: Workspace
+    title: str = Field(min_length=1, max_length=120)
+
+
+class ConversationDeleteRequest(BaseModel):
+    workspace: Workspace
+
+
+class MemoryCreateRequest(BaseModel):
+    workspace: Workspace
+    content: str = Field(min_length=1, max_length=4_000)
+    category: str | None = Field(default=None, max_length=80)
